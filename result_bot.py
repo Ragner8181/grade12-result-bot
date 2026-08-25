@@ -13,6 +13,7 @@ SETUP:
 3. Run: python result_bot.py
 """
 
+import os
 import logging
 from telegram import (
     InlineKeyboardButton,
@@ -29,12 +30,12 @@ from telegram.ext import (
     ContextTypes,
 )
 
-# ============ CONFIG - EDIT THESE ============
-BOT_TOKEN = "8997480422:AAElgsS9oetsnFV5dGdoAQyDNUAkIzVePHg"                 # from @BotFather
-CHANNEL_USERNAME = "@Grade_booster"       # public channel username, shown to users
-CHANNEL_ID = "1943203644"             # same as above OR the numeric channel id (e.g. -1001234567890)
-RESULT_WEBSITE_URL = "https://result.eaes.et"     # the result-checking website (must be https)
-# ==============================================
+# ============ CONFIG - set these as environment variables on your host (e.g. Railway) ============
+BOT_TOKEN = os.environ["BOT_TOKEN"]                      # from @BotFather
+CHANNEL_USERNAME = os.environ["CHANNEL_USERNAME"]        # e.g. "@mychannel" - shown to users for the join link
+CHANNEL_ID = os.environ["CHANNEL_ID"]                     # numeric channel id, e.g. "-1001234567890"
+RESULT_WEBSITE_URL = os.environ.get("RESULT_WEBSITE_URL", "https://result.eaes.et")
+# ===================================================================================================
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
