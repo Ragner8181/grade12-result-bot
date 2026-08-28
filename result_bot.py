@@ -167,9 +167,12 @@ async def check_join_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     user_id = query.from_user.id
     is_member = await check_membership(user_id, context)
 
-    await query.answer()  # closes the "loading" spinner on the button
-
+    # IMPORTANT: answerCallbackQuery can only be called ONCE per button tap.
+    # Calling it twice (once unconditionally, then again in the else branch)
+    # throws an error that silently kills the handler - which is why the
+    # button appeared to "do nothing" when the user wasn't yet detected as a member.
     if is_member:
+        await query.answer()  # just closes the loading spinner
         await query.edit_message_text(
             JOINED_TEXT,
             reply_markup=gate_keyboard(),
