@@ -14,7 +14,9 @@ SETUP:
 """
 
 import os
+import sqlite3
 import logging
+from datetime import date
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -35,12 +37,62 @@ BOT_TOKEN = os.environ["BOT_TOKEN"]                      # from @BotFather
 CHANNEL_USERNAME = os.environ["CHANNEL_USERNAME"]        # e.g. "@mychannel" - shown to users for the join link
 CHANNEL_ID = os.environ["CHANNEL_ID"]                     # numeric channel id, e.g. "-1001234567890"
 RESULT_WEBSITE_URL = os.environ.get("RESULT_WEBSITE_URL", "https://result.eaes.et")
+ADMIN_IDS = {
+    int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",") if x
+}  # comma-separated Telegram user IDs allowed to run /stats, e.g. "111111111,222222222"
+DB_PATH = os.environ.get("DB_PATH", "bot_users.db")
 # ===================================================================================================
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
 logger = logging.getLogger(__name__)
+
+
+# ---------------- Simple SQLite user tracking ----------------
+
+def init_db() -> None:
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY,
+            first_seen TEXT NOT NULL,
+            last_seen TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def record_visit(user_id: int) -> None:
+    today = date.today().isoformat()
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute(
+        """
+        INSERT INTO users (user_id, first_seen, last_seen)
+        VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET last_seen = excluded.last_seen
+        """,
+        (user_id, today, today),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_stats() -> dict:
+    today = date.today().isoformat()
+    conn = sqlite3.connect(DB_PATH)
+    total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    today_users = conn.execute(
+        "SELECT COUNT(*) FROM users WHERE last_seen = ?", (today,)
+    ).fetchone()[0]
+    new_today = conn.execute(
+        "SELECT COUNT(*) FROM users WHERE first_seen = ?", (today,)
+    ).fetchone()[0]
+    conn.close()
+    return {"total": total_users, "active_today": today_users, "new_today": new_today}
 
 WELCOME_TEXT = (
     "🎓 *እንኳን ደህና መጡ!*\n\n"
@@ -93,6 +145,7 @@ def final_webapp_keyboard() -> InlineKeyboardMarkup:
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user_id = update.effective_user.id
+    record_visit(user_id)
     is_member = await check_membership(user_id, context)
 
     if is_member:
@@ -162,9 +215,28 @@ async def track_channel_leave(update: Update, context: ContextTypes.DEFAULT_TYPE
         logger.info(f"User {result.new_chat_member.user.id} left the channel.")
 
 
+async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Admin-only: /stats shows total users and today's active/new users."""
+    user_id = update.effective_user.id
+    if ADMIN_IDS and user_id not in ADMIN_IDS:
+        return  # silently ignore non-admins
+
+    s = get_stats()
+    await update.message.reply_text(
+        "📊 *የቦት ስታትስቲክስ*\n\n"
+        f"👥 ጠቅላላ ተጠቃሚዎች: *{s['total']}*\n"
+        f"🟢 ዛሬ ንቁ የነበሩ: *{s['active_today']}*\n"
+        f"🆕 ዛሬ አዲስ የተቀላቀሉ: *{s['new_today']}*",
+        parse_mode=ParseMode.MARKDOWN,
+    )
+
+
 def main() -> None:
+    init_db()
+
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("stats", stats))
     app.add_handler(CallbackQueryHandler(check_join_callback, pattern="^check_join$"))
     app.add_handler(CallbackQueryHandler(open_result_callback, pattern="^open_result$"))
     app.add_handler(ChatMemberHandler(track_channel_leave, ChatMemberHandler.CHAT_MEMBER))
